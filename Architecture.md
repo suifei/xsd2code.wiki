@@ -1,363 +1,306 @@
-# 项目架构 (Architecture)
+# XSD2Code 架构设计 (Architecture)
 
-本页面详细介绍XSD2Code项目的实际架构设计和设计原理，帮助开发者理解项目的技术实现。
+XSD2Code是一个基于Go语言开发的XSD到代码生成工具，采用分层架构设计，提供灵活的多语言代码生成能力。
 
 ## 目录
-
-- [系统概述](#系统概述)
-- [整体架构](#整体架构)
-- [核心模块](#核心模块)
-- [数据流处理](#数据流处理)
-- [多语言支持机制](#多语言支持机制)
-- [扩展设计](#扩展设计)
+- [总体架构](#总体架构)
+- [分层设计](#分层设计)
+- [核心组件](#核心组件)
+- [数据流](#数据流)
+- [扩展机制](#扩展机制)
 - [设计原则](#设计原则)
 
-## 系统概述
+## 总体架构
 
-XSD2Code是一个用Go语言编写的命令行工具，采用模块化架构设计，主要功能是将XML Schema Definition (XSD)文件转换为多种编程语言的类型定义和数据结构。
+XSD2Code采用经典的分层架构模式，从下到上分为5个主要层次：
 
-### 核心特性
-
-- **统一解析器架构**: 采用单一解析器处理所有XSD特性
-- **插件化语言支持**: 通过LanguageMapper接口支持多种目标语言
-- **模块化设计**: 清晰分离解析、转换、生成三个核心步骤
-- **类型安全**: 完整的类型系统和验证机制
-
-### 技术栈
-
-- **主语言**: Go 1.22.3+
-- **XML处理**: 内置encoding/xml包
-- **模板引擎**: text/template
-- **文件操作**: 标准库io/ioutil、os、path/filepath
-- **测试框架**: Go内置testing包
-
-## 整体架构
-
-XSD2Code采用分层架构，从上到下分为以下几层：
-
-```text
-┌─────────────────────────────────────────────┐
-│                CLI Layer                    │  命令行接口层
-├─────────────────────────────────────────────┤
-│              Parser Layer                   │  解析器层
-├─────────────────────────────────────────────┤
-│            Code Generator Layer             │  代码生成层
-├─────────────────────────────────────────────┤
-│            Language Adapter Layer           │  语言适配层
-├─────────────────────────────────────────────┤
-│              Output Layer                   │  输出处理层
-└─────────────────────────────────────────────┘
+```
+┌─────────────────────────────────────────┐
+│             CLI Layer                   │  ← 命令行接口层
+├─────────────────────────────────────────┤
+│           Parser Layer                  │  ← XSD解析层
+├─────────────────────────────────────────┤
+│       Code Generator Layer              │  ← 代码生成层
+├─────────────────────────────────────────┤
+│      Language Adapter Layer            │  ← 语言适配层
+├─────────────────────────────────────────┤
+│           Output Layer                  │  ← 输出处理层
+└─────────────────────────────────────────┘
 ```
 
-### 架构层次说明
+## 分层设计
 
-1. **CLI Layer (命令行接口层)**
-   - 入口点：`cmd/main.go`
-   - 配置管理：`XSDConverterConfig`
-   - 参数解析和验证
+### 1. CLI Layer (命令行接口层)
+**位置**: `cmd/main.go`
+**职责**: 处理用户输入、参数解析、配置管理
 
-2. **Parser Layer (解析器层)**
-   - 核心模块：`pkg/xsdparser/`
-   - XSD文件解析和类型定义
-
-3. **Code Generator Layer (代码生成层)**
-   - 核心模块：`pkg/generator/`
-   - 工厂模式和模板生成
-
-4. **Language Adapter Layer (语言适配层)**
-   - 接口定义：`LanguageMapper`
-   - 多语言类型映射
-
-5. **Output Layer (输出处理层)**
-   - 文件生成和格式化
-   - 验证代码生成
-
-## 核心模块
-
-### 1. 命令行接口层 (cmd/)
-
-#### 主入口 (main.go)
-
-负责应用程序的启动和配置管理：
-
+**核心结构**:
 ```go
 type XSDConverterConfig struct {
-    XSDPath                string
-    OutputPath             string
-    PackageName            string
-    EnableJSON             bool
-    DebugMode              bool
-    StrictMode             bool
-    IncludeComments        bool
-    GenerateValidation     bool
-    GenerateTests          bool
-    GenerateBenchmarks     bool
-    TestOutputPath         string
-    ValidationOutputPath   string
-    TargetLanguage         string
-    EnableCustomTypes      bool
-    ShowTypeMappings       bool
-    ValidateXML            string
-    CreateSampleXML        bool
+    InputFile      string
+    OutputDir      string
+    TargetLanguage string
+    PackageName    string
+    Namespace      string
+    Options        map[string]interface{}
 }
 ```
 
-### 2. XSD解析器层 (pkg/xsdparser/)
+**功能**:
+- 命令行参数解析
+- 配置文件处理
+- 用户输入验证
+- 错误处理和日志记录
 
-#### 核心解析器 (parser.go)
+### 2. Parser Layer (XSD解析层)
+**位置**: `pkg/xsdparser/`
+**职责**: XSD文件解析、类型系统构建
 
+**核心接口**:
 ```go
 type XSDParser struct {
-    schema          *types.XSDSchema
-    filePath        string
-    outputPath      string
-    packageName     string
-    targetNamespace string
-    imports         map[string]*types.XSDSchema
-    goTypes         []types.GoType
-    debugMode       bool
-    strictMode      bool
-    jsonCompatible  bool
-    includeComments bool
+    SchemaLocation string
+    TargetNamespace string
+    Elements       []XSDElement
+    Types          []XSDType
+    // ... 其他字段
 }
+
+func (p *XSDParser) Parse(schemaPath string) (*XSDSchema, error)
+func (p *XSDParser) ValidateSchema(schema *XSDSchema) error
 ```
 
-主要功能：
+**功能**:
+- XML Schema解析
+- 类型定义提取
+- 约束规则解析
+- 依赖关系构建
 
-- **XSD文件解析**: 使用encoding/xml解析XSD文件
-- **命名空间处理**: 管理XSD命名空间和导入
-- **类型推断**: 将XSD类型映射为目标语言类型
-- **验证规则提取**: 从XSD约束生成验证逻辑
+### 3. Code Generator Layer (代码生成层)
+**位置**: `pkg/generator/`
+**职责**: 代码生成逻辑、模板处理
 
-### 3. 类型定义层 (pkg/types/)
-
-#### XSD类型系统 (xsd_types.go)
-
-定义了完整的XSD类型系统：
-
+**核心接口**:
 ```go
-type XSDSchema struct {
-    XMLName              xml.Name            `xml:"http://www.w3.org/2001/XMLSchema schema"`
-    TargetNamespace      string              `xml:"targetNamespace,attr"`
-    ElementFormDefault   string              `xml:"elementFormDefault,attr"`
-    AttributeFormDefault string              `xml:"attributeFormDefault,attr"`
-    Xmlns                map[string]string   `xml:"-"`
-    Elements             []XSDElement        `xml:"element"`
-    ComplexTypes         []XSDComplexType    `xml:"complexType"`
-    SimpleTypes          []XSDSimpleType     `xml:"simpleType"`
-    Groups               []XSDGroup          `xml:"group"`
-    AttributeGroups      []XSDAttributeGroup `xml:"attributeGroup"`
-    Imports              []XSDImport         `xml:"import"`
-    Includes             []XSDInclude        `xml:"include"`
-    Annotations          []XSDAnnotation     `xml:"annotation"`
+type CodeGenerator interface {
+    Generate(schema *XSDSchema, config *GeneratorConfig) (*GeneratedCode, error)
+    GetSupportedLanguages() []string
+    ValidateConfig(config *GeneratorConfig) error
 }
 ```
 
-支持的XSD构造：
+**功能**:
+- 代码结构设计
+- 模板引擎集成
+- 文件组织规划
+- 依赖关系处理
 
-- **复杂类型**: ComplexType with sequence, choice, all
-- **简单类型**: SimpleType with restrictions
-- **元素定义**: Element declarations
-- **属性定义**: Attribute declarations
-- **组定义**: Group and AttributeGroup
+### 4. Language Adapter Layer (语言适配层)
+**位置**: `pkg/generator/`
+**职责**: 特定语言的代码生成逻辑
 
-### 4. 代码生成层 (pkg/generator/)
-
-#### 多语言支持架构
-
-##### LanguageMapper接口
-
+**核心接口**:
 ```go
 type LanguageMapper interface {
-    GetBuiltinTypeMappings() []TypeMapping
-    GetCustomTypeMappings() []TypeMapping
-    GetLanguage() TargetLanguage
-    FormatTypeName(typeName string) string
+    GetLanguageName() string
+    MapType(xsdType string) string
+    GenerateStruct(element *XSDElement) (string, error)
+    GenerateValidation(constraints []XSDConstraint) (string, error)
     GetFileExtension() string
-    GetImportStatements() []string
-    GetStructTemplate() string
-    GetEnumTemplate() string
+    GetImports(schema *XSDSchema) []string
 }
 ```
 
-##### 目标语言支持
+**支持的语言**:
+- Go (目标语言常量: `go`)
+- Java (目标语言常量: `java`)
+- C# (目标语言常量: `csharp`)
+- Python (目标语言常量: `python`)
 
+### 5. Output Layer (输出处理层)
+**位置**: `pkg/generator/`
+**职责**: 文件输出、格式化、组织
+
+**功能**:
+- 文件写入管理
+- 代码格式化
+- 目录结构创建
+- 文件命名规范
+
+## 核心组件
+
+### XSD类型系统 (`pkg/types/`)
+
+**基础类型定义**:
 ```go
-const (
-    LanguageGo     TargetLanguage = "go"
-    LanguageJava   TargetLanguage = "java"
-    LanguageCSharp TargetLanguage = "csharp"
-    LanguagePython TargetLanguage = "python"
-)
-```
+type XSDType struct {
+    Name         string
+    BaseType     string
+    Restrictions []XSDRestriction
+    Annotations  []XSDAnnotation
+}
 
-#### 工厂模式实现 (factory.go)
+type XSDElement struct {
+    Name        string
+    Type        string
+    MinOccurs   int
+    MaxOccurs   int  // -1表示unbounded
+    Optional    bool
+    Default     string
+}
 
-代码生成器采用工厂模式创建特定语言的生成器：
+type XSDComplexType struct {
+    XSDType
+    Elements   []XSDElement
+    Attributes []XSDAttribute
+    Sequence   []XSDElement
+    Choice     []XSDElement
+}
 
-```go
-type GeneratorFactory interface {
-    CreateGenerator(language TargetLanguage) (LanguageMapper, error)
-    GetSupportedLanguages() []TargetLanguage
+type XSDSimpleType struct {
+    XSDType
+    Enumeration []string
+    Pattern     string
+    MinLength   int
+    MaxLength   int
 }
 ```
 
-### 5. 验证器层 (pkg/validator/)
+### 验证系统 (`pkg/validator/`)
 
-负责生成的代码验证和XSD约束检查：
-
+**验证接口**:
 ```go
 type Validator interface {
-    ValidateSchema(schema *types.XSDSchema) []ValidationError
-    ValidateGeneration(code string, language TargetLanguage) []ValidationError
-    ValidateXMLAgainstXSD(xmlContent string, xsdPath string) error
+    ValidateSchema(schema *XSDSchema) []ValidationError
+    ValidateGeneration(code *GeneratedCode) []ValidationError
+}
+
+type SchemaValidator struct {
+    Rules []ValidationRule
+}
+
+type ValidationError struct {
+    Type        string
+    Message     string
+    Location    string
+    Severity    string
 }
 ```
 
-## 数据流处理
+## 数据流
 
-### 处理流程图
-
-```text
-XSD文件输入 → XML解析 → 类型提取 → 语言映射 → 代码生成 → 文件输出
-     ↓           ↓         ↓         ↓         ↓         ↓
-   文件读取   →  DOM构建  →  类型分析  →  模板应用 →  代码格式化 → 文件写入
-     ↓           ↓         ↓         ↓         ↓         ↓
-   验证XSD   →  命名空间  →  依赖分析  →  语言特性  →  验证生成  → 完成输出
+### 1. 输入处理流程
+```
+用户输入 → CLI解析 → 配置验证 → XSD文件读取
 ```
 
-### 详细数据流
+### 2. 解析流程
+```
+XSD文件 → XML解析 → 类型提取 → 关系构建 → Schema对象
+```
 
-1. **输入阶段**
-   - 读取XSD文件
-   - 验证XML格式
-   - 解析命令行参数
+### 3. 生成流程
+```
+Schema对象 → 语言映射 → 代码生成 → 模板渲染 → 代码文件
+```
 
-2. **解析阶段**
-   - XML DOM构建
-   - 命名空间解析
-   - 类型定义提取
-   - 依赖关系分析
+### 4. 输出流程
+```
+代码文件 → 格式化 → 文件写入 → 目录组织 → 完成
+```
 
-3. **转换阶段**
-   - XSD类型到目标语言类型映射
-   - 约束规则转换
-   - 模板变量准备
+## 扩展机制
 
-4. **生成阶段**
-   - 应用语言特定模板
-   - 代码格式化
-   - 验证代码生成
-   - 测试代码生成
-
-5. **输出阶段**
-   - 文件写入
-   - 目录结构创建
-   - 附加文件生成
-
-## 多语言支持机制
-
-### 类型映射系统
-
-每种目标语言都实现了`LanguageMapper`接口，提供：
-
-1. **内置类型映射**
-   - XSD基本类型到目标语言类型的映射
-   - 例如：`xs:string` → `string` (Go), `String` (Java)
-
-2. **自定义类型映射**
-   - PLC等特殊领域类型
-   - 用户定义的复杂映射规则
-
-3. **模板系统**
-   - 结构体/类生成模板
-   - 枚举生成模板
-   - 验证代码模板
-
-### Go语言映射器示例
+### 1. 语言扩展
+通过实现`LanguageMapper`接口添加新语言支持：
 
 ```go
-type GoLanguageMapper struct {
-    BaseLanguageMapper
+type MyLanguageMapper struct{}
+
+func (m *MyLanguageMapper) GetLanguageName() string {
+    return "mylang"
 }
 
-func (g *GoLanguageMapper) GetBuiltinTypeMappings() []TypeMapping {
-    return []TypeMapping{
-        {"xs:string", "string"},
-        {"xs:int", "int"},
-        {"xs:boolean", "bool"},
-        {"xs:decimal", "float64"},
-        {"xs:dateTime", "time.Time"},
-    }
+func (m *MyLanguageMapper) MapType(xsdType string) string {
+    // 实现类型映射逻辑
+}
+
+// 实现其他接口方法...
+```
+
+### 2. 验证扩展
+通过实现`Validator`接口添加自定义验证：
+
+```go
+type CustomValidator struct{}
+
+func (v *CustomValidator) ValidateSchema(schema *XSDSchema) []ValidationError {
+    // 实现自定义验证逻辑
 }
 ```
 
-## 扩展设计
+### 3. 生成器扩展
+通过实现`CodeGenerator`接口创建自定义生成器：
 
-### 添加新语言支持
+```go
+type CustomGenerator struct{}
 
-1. **实现LanguageMapper接口**
-2. **定义类型映射规则**
-3. **创建代码生成模板**
-4. **注册到GeneratorFactory**
-
-### 扩展点
-
-- **类型映射扩展**: 添加新的XSD到目标语言类型映射
-- **模板扩展**: 自定义代码生成模板
-- **验证器扩展**: 添加特定语言的验证逻辑
-- **后处理器扩展**: 代码生成后的自定义处理
+func (g *CustomGenerator) Generate(schema *XSDSchema, config *GeneratorConfig) (*GeneratedCode, error) {
+    // 实现自定义生成逻辑
+}
+```
 
 ## 设计原则
 
 ### 1. 单一职责原则
+每个层次和组件都有明确的单一职责，避免功能耦合。
 
-每个模块都有明确的职责：
-
-- **xsdparser**: 只负责XSD解析
-- **generator**: 只负责代码生成
-- **types**: 只负责类型定义
-- **validator**: 只负责验证逻辑
-
-### 2. 开闭原则
-
-- **对扩展开放**: 通过接口支持新语言
-- **对修改封闭**: 核心解析逻辑保持稳定
+### 2. 开放封闭原则
+通过接口设计支持扩展，核心逻辑对修改封闭。
 
 ### 3. 依赖倒置原则
-
-- 高层模块不依赖低层模块
-- 通过接口定义抽象依赖
+高层模块不依赖低层模块，都依赖于抽象接口。
 
 ### 4. 接口隔离原则
+使用细粒度接口，避免强迫客户端依赖不需要的方法。
 
-- **LanguageMapper**: 专注于语言映射
-- **Validator**: 专注于验证逻辑
-- **GeneratorFactory**: 专注于生成器创建
-
-### 5. 组合优于继承
-
-- 使用组合模式构建复杂功能
-- 避免深层继承关系
+### 5. 配置驱动
+通过配置文件和参数控制行为，提高灵活性。
 
 ## 性能考虑
 
-### 内存管理
+### 1. 内存管理
+- 大型XSD文件的流式处理
+- 及时释放不需要的对象
+- 使用对象池减少GC压力
 
-- **流式处理**: 大文件采用流式解析
-- **对象池**: 复用频繁创建的对象
-- **延迟加载**: 按需加载模板和映射
+### 2. 并发处理
+- 多文件并行解析
+- 代码生成任务并发执行
+- 合理使用goroutine和channel
 
-### 并发处理
+### 3. 缓存机制
+- XSD解析结果缓存
+- 类型映射结果缓存
+- 模板编译缓存
 
-- **并行解析**: 支持多文件并行处理
-- **异步生成**: 代码生成异步执行
-- **资源管理**: 协程池管理并发数量
+## 安全考虑
 
-### 缓存策略
+### 1. 输入验证
+- XSD文件路径验证
+- 输出目录权限检查
+- 文件大小限制
 
-- **解析缓存**: 缓存解析结果
-- **模板缓存**: 缓存编译后的模板
-- **类型缓存**: 缓存类型映射结果
+### 2. 代码注入防护
+- 模板内容安全过滤
+- 生成代码安全检查
+- 文件名安全处理
 
-这个架构设计确保了XSD2Code具有良好的可扩展性、可维护性和性能表现，能够满足不同场景下的XSD到代码转换需求。
+### 3. 资源限制
+- 解析超时控制
+- 内存使用限制
+- 文件数量限制
+
+---
+
+本架构设计支持XSD2Code项目的核心功能需求，同时保持良好的可扩展性和可维护性。更多实现细节请参考 [API参考文档](API-Reference.md) 和 [开发指南](Development-Guide.md)。
